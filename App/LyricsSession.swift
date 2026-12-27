@@ -35,9 +35,13 @@ final class LyricsSession: ObservableObject {
             lastError = "請到「設定」允許使用麥克風"
             return
         }
-        let capture = AudioCapture { [weak self] change in
-            Task { @MainActor in self?.silenceChanged(change) }
-        }
+        let capture = AudioCapture(
+            onSilenceChange: { [weak self] change in
+                Task { @MainActor in self?.silenceChanged(change) }
+            },
+            onGap: { [weak self] in
+                Task { @MainActor in self?.scheduler.gapHeard(at: Date()) }
+            })
         do {
             try capture.start(useBuiltInMic: UserDefaults.standard.bool(forKey: SettingKey.builtInMic))
         } catch {
@@ -91,7 +95,8 @@ final class LyricsSession: ObservableObject {
 
     private func tick() async {
         let now = Date()
-        if !isSilent, recognition == nil, scheduler.isDue(at: now), let clip = capture?.clip() {
+        if !isSilent, recognition == nil, scheduler.isDue(at: now),
+           let clip = capture?.clip(seconds: scheduler.clipLength(at: now)) {
             recognize(clip, capturedAt: now)
         }
         let state = makeDisplay()
@@ -107,6 +112,7 @@ final class LyricsSession: ObservableObject {
             scheduler.missed(at: capturedAt)
             return
         }
+        scheduler.attempted(at: capturedAt)
         recognition = Task {
             defer { recognition = nil }
             do {
@@ -131,8 +137,10 @@ final class LyricsSession: ObservableObject {
 
     private func apply(_ match: SongMatch, capturedAt: Date) async {
         songStart = capturedAt.addingTimeInterval(-match.position)
-        scheduler.matched(at: Date(), songEnd: match.duration.map { songStart.addingTimeInterval($0) })
-        if let song, lyrics != nil, match.isSameSong(as: song) { return }
+        let isNewSong = song.map { !match.isSameSong(as: $0) } ?? true
+        scheduler.matched(at: Date(), songEnd: match.duration.map { songStart.addingTimeInterval($0) },
+                          isNewSong: isNewSong)
+        if !isNewSong, lyrics != nil { return }
         clearSong(status: "找歌詞中…")
         song = match
         do {

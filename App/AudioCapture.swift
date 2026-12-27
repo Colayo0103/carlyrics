@@ -10,10 +10,14 @@ final class AudioCapture: @unchecked Sendable {
     private let lock = NSLock()
     private var buffer = SampleBuffer(sampleRate: sampleRate, seconds: Int(RecognitionScheduler.clipSeconds))
     private var silence = SilenceDetector(sampleRate: sampleRate)
+    private var gap = GapDetector(sampleRate: sampleRate)
     private let onSilenceChange: @Sendable (SilenceDetector.Change) -> Void
+    private let onGap: @Sendable () -> Void
 
-    init(onSilenceChange: @escaping @Sendable (SilenceDetector.Change) -> Void) {
+    init(onSilenceChange: @escaping @Sendable (SilenceDetector.Change) -> Void,
+         onGap: @escaping @Sendable () -> Void) {
         self.onSilenceChange = onSilenceChange
+        self.onGap = onGap
     }
 
     func start(useBuiltInMic: Bool) throws {
@@ -51,8 +55,8 @@ final class AudioCapture: @unchecked Sendable {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
-    func clip() -> Data? {
-        lock.withLock { buffer.wav() }
+    func clip(seconds: TimeInterval) -> Data? {
+        lock.withLock { buffer.wav(seconds: seconds) }
     }
 
     private func receive(_ pcm: AVAudioPCMBuffer, converter: AVAudioConverter, format: AVAudioFormat) {
@@ -71,11 +75,12 @@ final class AudioCapture: @unchecked Sendable {
         }
         guard error == nil, let channel = converted.int16ChannelData?[0] else { return }
         let samples = Array(UnsafeBufferPointer(start: channel, count: Int(converted.frameLength)))
-        let change = lock.withLock {
+        let (change, gapEnded) = lock.withLock {
             buffer.append(samples)
-            return silence.process(samples)
+            return (silence.process(samples), gap.process(samples))
         }
-        if let change { onSilenceChange(change) }
+        // A return from full silence already starts a fresh recognition.
+        if let change { onSilenceChange(change) } else if gapEnded { onGap() }
     }
 }
 

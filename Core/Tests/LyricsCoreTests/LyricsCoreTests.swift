@@ -58,9 +58,9 @@ final class LyricsCoreTests: XCTestCase {
     func testBufferAndWAV() {
         var buffer = SampleBuffer(sampleRate: 4, seconds: 1)
         buffer.append([1, 2, 3])
-        XCTAssertNil(buffer.wav())
+        XCTAssertNil(buffer.wav(seconds: 1))
         buffer.append([4, 5])
-        let wav = [UInt8](buffer.wav()!)
+        let wav = [UInt8](buffer.wav(seconds: 1)!)
         XCTAssertEqual(wav.count, 52)
         XCTAssertEqual(Array(wav[40...]), [8, 0, 0, 0, 2, 0, 3, 0, 4, 0, 5, 0])
     }
@@ -76,22 +76,71 @@ final class LyricsCoreTests: XCTestCase {
         XCTAssertFalse(detector.isSilent)
     }
 
+    private let t = Date(timeIntervalSince1970: 0)
+    private func after(_ s: Double) -> Date { t.addingTimeInterval(s) }
+
     func testScheduler() {
-        let t = Date(timeIntervalSince1970: 0)
-        func after(_ s: Double) -> Date { t.addingTimeInterval(s) }
         var s = RecognitionScheduler(recheckInterval: nil)
         XCTAssertFalse(s.isDue(at: after(9999)))
         s.audioBegan(at: t)
-        XCTAssertFalse(s.isDue(at: after(9)))
-        XCTAssertTrue(s.isDue(at: after(10)))
-        s.matched(at: after(10), songEnd: after(200))
-        XCTAssertFalse(s.isDue(at: after(210)))
-        XCTAssertTrue(s.isDue(at: after(211)))
+        XCTAssertFalse(s.isDue(at: after(5)))
+        XCTAssertTrue(s.isDue(at: after(6)))
+        XCTAssertEqual(s.clipLength(at: after(6)), 6)
+        s.attempted(at: after(6))
+        s.missed(at: after(7))
+        XCTAssertTrue(s.isDue(at: after(12)))
+        XCTAssertEqual(s.clipLength(at: after(12)), 10)
+        s.attempted(at: after(12))
+        s.matched(at: after(13), songEnd: after(200), isNewSong: true)
+        XCTAssertFalse(s.isDue(at: after(206)))
+        XCTAssertTrue(s.isDue(at: after(207)))
         s.recheckInterval = 60
-        s.matched(at: after(10), songEnd: after(200))
-        XCTAssertTrue(s.isDue(at: after(70)))
-        s.missed(at: t); XCTAssertTrue(s.isDue(at: after(15)))
-        s.missed(at: t); XCTAssertFalse(s.isDue(at: after(29)))
+        s.matched(at: after(13), songEnd: after(200), isNewSong: false)
+        XCTAssertTrue(s.isDue(at: after(73)))
+    }
+
+    func testGapSchedulesEarlyCheckWithCooldown() {
+        var s = RecognitionScheduler(recheckInterval: 120)
+        s.attempted(at: t)
+        s.matched(at: after(1), songEnd: after(300), isNewSong: true)
+        s.gapHeard(at: after(5)) // soon after the last request: delayed, not dropped
+        XCTAssertFalse(s.isDue(at: after(19)))
+        XCTAssertTrue(s.isDue(at: after(20)))
+        s.attempted(at: after(20))
+        s.matched(at: after(21), songEnd: after(300), isNewSong: true)
+        s.gapHeard(at: after(50))
+        XCTAssertTrue(s.isDue(at: after(56)))
+        s.attempted(at: after(56))
+        s.matched(at: after(57), songEnd: after(300), isNewSong: false)
+        s.gapHeard(at: after(60)) // cooldown doubled to 40 s
+        XCTAssertFalse(s.isDue(at: after(95)))
+        XCTAssertTrue(s.isDue(at: after(96)))
+    }
+
+    func testChangeDuringRequestIsKept() {
+        var s = RecognitionScheduler(recheckInterval: 120)
+        s.audioBegan(at: t)
+        s.attempted(at: after(6))
+        s.audioBegan(at: after(7))
+        s.matched(at: after(8), songEnd: after(300), isNewSong: true)
+        XCTAssertTrue(s.isDue(at: after(13)))
+    }
+
+    /// Feeds 0.1 s chunks with the given amplitudes and returns the chunk indexes where a gap ended.
+    private func gaps(_ amplitudes: [Int16]) -> [Int] {
+        var detector = GapDetector(sampleRate: 1000)
+        return amplitudes.enumerated().compactMap { i, a in
+            detector.process([Int16](repeating: a, count: 100)) ? i : nil
+        }
+    }
+
+    func testGapDetector() {
+        let song = [Int16](repeating: 4000, count: 50)
+        XCTAssertEqual(gaps(song + [0, 0, 0, 0] + song), [54])
+        XCTAssertEqual(gaps(song + [0, 0] + song), [], "a drum break is too short")
+        XCTAssertEqual(gaps(song + [2000, 2000, 2000, 2000, 2000] + song), [], "a quieter bar is not a gap")
+        XCTAssertEqual(gaps(song + [400, 400, 400, 400] + song), [54], "works above steady noise")
+        XCTAssertEqual(gaps(song + [Int16](repeating: 300, count: 200) + song), [250], "pause then resume")
     }
 
     func testMultipart() {

@@ -16,10 +16,11 @@ public struct SampleBuffer {
         if samples.count > capacity { samples.removeFirst(samples.count - capacity) }
     }
 
-    /// The buffer as a WAV file, or nil until it is full.
-    public func wav() -> Data? {
-        guard samples.count == capacity else { return nil }
-        return Self.wav(samples, sampleRate: sampleRate)
+    /// The latest `seconds` of audio as a WAV file, or nil until that much was heard.
+    public func wav(seconds: TimeInterval) -> Data? {
+        let count = min(capacity, Int(seconds * Double(sampleRate)))
+        guard count > 0, samples.count >= count else { return nil }
+        return Self.wav(Array(samples.suffix(count)), sampleRate: sampleRate)
     }
 
     static func wav(_ samples: [Int16], sampleRate: Int) -> Data {
@@ -63,5 +64,41 @@ public struct SilenceDetector {
         guard !isSilent, quietSamples >= holdSamples else { return nil }
         isSilent = true
         return .wentSilent
+    }
+}
+
+/// Notices the short drop in loudness that usually separates two songs.
+/// It compares with the recent level, so it can work over steady road noise.
+public struct GapDetector {
+    private let sampleRate: Double
+    private let minimumGap: Double
+    private var reference: Double?
+    private var quietSeconds = 0.0
+    private var inGap = false
+
+    public init(sampleRate: Int, minimumGap: Double = 0.3) {
+        self.sampleRate = Double(sampleRate)
+        self.minimumGap = minimumGap
+    }
+
+    /// Returns true when sound returns after a gap.
+    public mutating func process(_ samples: [Int16]) -> Bool {
+        guard !samples.isEmpty else { return false }
+        let power = samples.reduce(1.0) { $0 + Double($1) * Double($1) } / Double(samples.count)
+        let seconds = Double(samples.count) / sampleRate
+        guard let level = reference else {
+            reference = power
+            return false
+        }
+        // Enter 15 dB below the recent level, leave 8 dB below it.
+        inGap = power < level * pow(10, inGap ? -0.8 : -1.5)
+        // Adapt slowly inside a gap, so a pause is remembered but a lower volume is accepted in time.
+        reference = level + (power - level) * min(1, seconds / (inGap ? 30 : 5))
+        if inGap {
+            quietSeconds += seconds
+            return false
+        }
+        defer { quietSeconds = 0 }
+        return quietSeconds >= minimumGap
     }
 }

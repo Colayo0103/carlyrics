@@ -42,6 +42,21 @@ public struct SyncedLyrics: Equatable, Sendable {
             .sorted { $0.time < $1.time }
     }
 
+    /// Spreads untimed lyrics evenly over a song. The timing is only a rough guess.
+    public init(estimatingFrom text: String, duration: TimeInterval) {
+        let texts = Self.textLines(text)
+        // Most songs open with an intro and end after the last words.
+        let start = duration * 0.08
+        let step = duration * 0.85 / Double(max(1, texts.count))
+        lines = texts.enumerated().map { LyricLine(time: start + Double($0.offset) * step, text: $0.element) }
+    }
+
+    static func textLines(_ text: String) -> [String] {
+        text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
     /// Index of the line being sung at `position`, or nil before the first line.
     public func index(at position: TimeInterval) -> Int? {
         var low = 0

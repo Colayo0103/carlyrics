@@ -6,5 +6,7 @@ struct LyricsAttributes: ActivityAttributes {
         var song: String
         var current: String
         var next: String
+        /// True when the line is only a guess from the song's progress.
+        var isEstimated = false
     }
 }

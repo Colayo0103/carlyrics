@@ -64,10 +64,10 @@ enum Network {
         return data
     }
 
-    static func lyrics(for song: SongMatch) async throws -> SyncedLyrics? {
+    static func lyrics(for song: SongMatch) async throws -> SongLyrics? {
         var request = URLRequest(url: LRCLib.searchURL(title: song.title, artist: song.artist), timeoutInterval: 15)
         request.setValue("CarLyrics/0.1", forHTTPHeaderField: "User-Agent")
         let tracks = try JSONDecoder().decode([LRCLibTrack].self, from: await data(for: request))
-        return LRCLib.best(tracks, duration: song.duration)?.syncedLyrics.map(SyncedLyrics.init(lrc:))
+        return LRCLib.lyrics(from: tracks, duration: song.duration)
     }
 }

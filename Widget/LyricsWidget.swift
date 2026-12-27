@@ -48,6 +48,9 @@ private struct LyricsText: View {
             if !compact, !state.song.isEmpty {
                 Text(state.song).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
+            if state.isEstimated {
+                Text("未同步・位置為估計").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            }
             Text(state.current)
                 .font(compact ? .headline : .title2.bold())
                 .lineLimit(2)

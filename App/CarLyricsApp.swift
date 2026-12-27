@@ -18,11 +18,20 @@ struct MainView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 20) {
-                Spacer()
-                Text(session.display.song).foregroundStyle(.secondary)
-                Text(session.display.current).font(.largeTitle.bold())
-                Text(session.display.next).font(.title3).foregroundStyle(.secondary)
-                Spacer()
+                if let text = session.lyrics?.unsyncedText {
+                    Text(session.display.song).foregroundStyle(.secondary)
+                    Text("這首歌沒有同步歌詞，請自行滑動").font(.caption).foregroundStyle(.secondary)
+                    ScrollView {
+                        Text(text).font(.title3).lineSpacing(8).frame(maxWidth: .infinity)
+                    }
+                    .id(text) // start a new song at the top
+                } else {
+                    Spacer()
+                    Text(session.display.song).foregroundStyle(.secondary)
+                    Text(session.display.current).font(.largeTitle.bold())
+                    Text(session.display.next).font(.title3).foregroundStyle(.secondary)
+                    Spacer()
+                }
                 if let error = session.lastError {
                     Text(error).font(.footnote).foregroundStyle(.red)
                 }

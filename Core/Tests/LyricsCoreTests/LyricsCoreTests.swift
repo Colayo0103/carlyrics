@@ -46,13 +46,30 @@ final class LyricsCoreTests: XCTestCase {
         XCTAssertEqual(url.query(percentEncoded: true), "track_name=A%2BB&artist_name=%E5%91%A8%20%26%20Co")
         XCTAssertEqual(LRCLib.cleanTitle("(Intro)"), "(Intro)")
         func track(_ d: Double, _ s: String?) -> LRCLibTrack {
-            LRCLibTrack(trackName: nil, artistName: nil, duration: d, syncedLyrics: s)
+            LRCLibTrack(trackName: nil, artistName: nil, duration: d, syncedLyrics: s, plainLyrics: nil)
         }
         let tracks = [track(200, "x"), track(269, nil), track(265, "y")]
         XCTAssertEqual(LRCLib.best(tracks, duration: 269)?.syncedLyrics, "y")
         let mixed = [track(11, "clip"), track(269, "song"), track(270, "song2"), track(268, "song0"), track(2887, "mix")]
         XCTAssertEqual(LRCLib.best(mixed, duration: nil)?.syncedLyrics, "song")
         XCTAssertNil(LRCLib.best(tracks, duration: 400))
+    }
+
+    func testUnsyncedFallback() {
+        func track(_ d: Double, _ synced: String?, _ plain: String?) -> LRCLibTrack {
+            LRCLibTrack(trackName: nil, artistName: nil, duration: d, syncedLyrics: synced, plainLyrics: plain)
+        }
+        let plain = LRCLib.lyrics(from: [track(100, nil, "一\n\n二\r\n三")], duration: 100)
+        XCTAssertEqual(plain?.unsyncedText, "一\n\n二\r\n三")
+        XCTAssertEqual(plain?.timed.lines.map(\.text), ["一", "二", "三"])
+        XCTAssertEqual(plain?.timed.index(at: 5), nil)
+        XCTAssertEqual(plain?.timed.index(at: 99), 2)
+        // Synced lyrics that fit always win.
+        XCTAssertNil(LRCLib.lyrics(from: [track(100, nil, "x"), track(101, "[00:01.00]y", "y")], duration: 100)?.unsyncedText)
+        // A version of another length still supplies its words.
+        XCTAssertEqual(LRCLib.lyrics(from: [track(300, "[00:01.00]y", nil)], duration: 100)?.unsyncedText, "y")
+        XCTAssertNil(LRCLib.lyrics(from: [track(100, nil, nil)], duration: 100))
+        XCTAssertNil(LRCLib.lyrics(from: [], duration: nil))
     }
 
     func testBufferAndWAV() {

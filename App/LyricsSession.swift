@@ -22,7 +22,7 @@ final class LyricsSession: ObservableObject {
     private var observers: [NSObjectProtocol] = []
 
     private var song: SongMatch?
-    private var lyrics: SyncedLyrics?
+    @Published private(set) var lyrics: SongLyrics?
     /// The moment the current song would have been at 0:00.
     private var songStart = Date()
     private var isSilent = false
@@ -147,7 +147,7 @@ final class LyricsSession: ObservableObject {
             let found = try await Network.lyrics(for: match)
             guard !Task.isCancelled else { return }
             lyrics = found
-            status = found == nil ? "這首歌沒有同步歌詞" : ""
+            status = found == nil ? "找不到這首歌的歌詞" : ""
         } catch {
             guard !Task.isCancelled else { return }
             status = "歌詞下載失敗"
@@ -182,9 +182,11 @@ final class LyricsSession: ObservableObject {
         let now = Date()
         guard let lyrics else { return .init(song: name, current: status, next: name) }
         if songIsOver(at: now) { return .init(song: "", current: "等待下一首…", next: "") }
-        let index = lyrics.index(at: now.timeIntervalSince(songStart) + nudge)
-        let line = index.map { lyrics.lines[$0].text } ?? ""
-        return .init(song: name, current: line.isEmpty ? "♪" : line, next: lyrics.nextText(after: index))
+        let timed = lyrics.timed
+        let index = timed.index(at: now.timeIntervalSince(songStart) + nudge)
+        let line = index.map { timed.lines[$0].text } ?? ""
+        return .init(song: name, current: line.isEmpty ? "♪" : line, next: timed.nextText(after: index),
+                     isEstimated: lyrics.unsyncedText != nil)
     }
 
     private func observeAudioSession() {

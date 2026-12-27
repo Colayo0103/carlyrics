@@ -1,0 +1,52 @@
+name: CarLyrics
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "18.0"
+packages:
+  LyricsCore:
+    path: Core
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  CarLyrics:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    dependencies:
+      - package: LyricsCore
+      - target: CarLyricsWidget
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.carlyrics
+    info:
+      path: build/App-Info.plist
+      properties:
+        CFBundleDisplayName: 車上歌詞
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        NSSupportsLiveActivities: true
+        NSSupportsLiveActivitiesFrequentUpdates: true
+        NSMicrophoneUsageDescription: 聆聽正在播放的音樂，辨識歌曲並同步歌詞。
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+  CarLyricsWidget:
+    type: app-extension
+    platform: iOS
+    sources: [Widget, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.carlyrics.widget
+    info:
+      path: build/Widget-Info.plist
+      properties:
+        CFBundleDisplayName: 車上歌詞
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
